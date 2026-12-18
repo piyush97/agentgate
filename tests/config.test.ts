@@ -28,3 +28,18 @@ test('invalid JSON, unknown key/rule, bad severity, wrong type → GateError nam
     assert.throws(() => parseConfig(bad, '.agentgate.json@abc123'),
       (e: unknown) => e instanceof GateError && e.message.includes('.agentgate.json@abc123'));
 });
+
+test('custom configPath is auto-protected without mutating DEFAULT_CONFIG', () => {
+  const r = makeRepo();
+  r.write('.config/gate.json', JSON.stringify({ rules: { 'test-weakened': 'warn' } }));
+  const base = r.commit('b');
+  const g = createGit(r.dir);
+
+  const loaded = loadConfig(g, base, './.config/gate.json');
+  assert.ok(loaded.protectedPaths.includes('.config/gate.json'));
+  assert.equal(DEFAULT_CONFIG.protectedPaths.includes('.config/gate.json'), false);
+
+  const absent = loadConfig(g, base, '.config/missing.json');
+  assert.ok(absent.protectedPaths.includes('.config/missing.json'));
+  assert.equal(DEFAULT_CONFIG.protectedPaths.includes('.config/missing.json'), false);
+});

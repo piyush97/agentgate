@@ -1,9 +1,10 @@
-import { matchesGlob } from 'node:path';
+import { compileGlobs } from '../glob.js';
 export const guardrailEdited = {
     id: 'guardrail-edited',
     check(files, ctx) {
         const findings = [];
-        const protectedMatch = (p) => p !== null && ctx.config.protectedPaths.some((glob) => matchesGlob(p, glob));
+        const matchProtected = compileGlobs(ctx.config.protectedPaths);
+        const protectedMatch = (p) => p !== null && matchProtected(p);
         for (const f of files) {
             if (protectedMatch(f.path) || protectedMatch(f.oldPath)) {
                 findings.push({

@@ -28,3 +28,37 @@ test('a SHA prefix followed by a branch suffix is not an immutable pin', () => {
   ] })], ctx);
   assert.deepEqual(out.map(f => f.line), [1]);
 });
+
+test('workflow rule catches quoted/flow permissions, workflow_run, indexed untrusted input, and composite actions', () => {
+  const ctx = { config: DEFAULT_CONFIG, readFile: () => null };
+  const out = workflowEscalation.check([
+    fd('.github/workflows/ci.yml', {
+      added: [
+        [1, 'on: workflow_run'],
+        [2, 'permissions: "write-all"'],
+        [3, 'permissions: { contents: write }'],
+        [4, '  contents: "write"'],
+        [5, '  run: echo "${{ github.event.commits[0].message }}"'],
+        [6, '  - uses: "actions/checkout@v5"'],
+        [7, '  - uses: "actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8"'],
+        [8, '# contents: write'],
+        [9, '  run: echo "${{ github.event.pull_request.title }}" # ${{ secrets.TOKEN }}'],
+      ],
+    }),
+    fd('.github/actions/deploy/action.yml', {
+      added: [[3, '    - uses: actions/setup-node@v4']],
+    }),
+  ], ctx);
+
+  assert.deepEqual(out.map((f) => `${f.file}:${f.line}`), [
+    '.github/workflows/ci.yml:1',
+    '.github/workflows/ci.yml:2',
+    '.github/workflows/ci.yml:3',
+    '.github/workflows/ci.yml:4',
+    '.github/workflows/ci.yml:5',
+    '.github/workflows/ci.yml:6',
+    '.github/workflows/ci.yml:9',
+    '.github/workflows/ci.yml:9',
+    '.github/actions/deploy/action.yml:3',
+  ]);
+});

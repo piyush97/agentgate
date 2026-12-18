@@ -25,6 +25,13 @@ export const DEFAULT_CONFIG: Config = {
     '.gitleaks.toml',
     '.gitleaksignore',
     '**/.npmrc',
+    '.claude/**',
+    '.codex/**',
+    '.windsurf/**',
+    '**/.cursorrules',
+    '.pre-commit-config.yaml',
+    '.yarnrc.yml',
+    '**/.pnpmfile.cjs',
   ],
   overrideLabel: 'agentgate-approved',
   rules: {
@@ -100,7 +107,20 @@ export function parseConfig(json: string, source: string): Config {
 }
 
 export function loadConfig(git: Git, baseSha: string, path = '.agentgate.json'): Config {
+  const normalized = path.replace(/^\.\//, '');
   const text = git.show(baseSha, path);
-  if (text === null) return { ...DEFAULT_CONFIG, rules: { ...DEFAULT_CONFIG.rules } };
-  return parseConfig(text, `${path}@${baseSha.slice(0, 7)}`);
+  const config: Config =
+    text === null
+      ? {
+          ...DEFAULT_CONFIG,
+          testGlobs: [...DEFAULT_CONFIG.testGlobs],
+          protectedPaths: [...DEFAULT_CONFIG.protectedPaths],
+          rules: { ...DEFAULT_CONFIG.rules },
+        }
+      : parseConfig(text, `${path}@${baseSha.slice(0, 7)}`);
+
+  if (normalized !== '.agentgate.json' && !config.protectedPaths.includes(normalized)) {
+    config.protectedPaths.push(normalized);
+  }
+  return config;
 }

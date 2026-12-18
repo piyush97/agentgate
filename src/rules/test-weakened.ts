@@ -1,43 +1,71 @@
-import { matchesGlob } from 'node:path';
+import { compileGlobs } from '../glob.ts';
 import type { FileDiff, RawFinding, Rule, RuleContext } from '../types.ts';
 
-const SKIP = /\b(?:it|test|describe)(?:\.concurrent)?\.(?:skip|only|todo)\s*[(.]|^\s*(?:[fx](?:it|describe|context|specify)|skip)(?:\s*\(\s*|\s+)['"`]|^\s*[fx](?:describe|context)\s+[A-Z]|\bpytest\.(?:skip|xfail)\s*\(|\bself\.skipTest\s*\(|\[(?:[^\]]*[\s,])?Ignore\b|#\[ignore\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip(?:Now|f)?\s*\(|@Disabled\b|@Ignore\b|\bActiveIssue\b|\[(?:Fact|Theory)\b[^\]]*\bSkip\s*=/;
-const ASSERT = /\b(?:expect|assert\w*)\s*[.(]|\bself\.assert\w+\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\brequire\.\w+\s*\(|\b(?:Assert|CollectionAssert|StringAssert)\.\w+\s*[(<]|\b(?:debug_)?assert\w*!\s*\(|\b(?:EXPECT|ASSERT)_[A-Z_]+\s*\(/;
+const SKIP = /\b(?:it|test|describe)(?:\.(?:concurrent|describe))?\.(?:skip|only|todo|fixme|failing)\s*[(.]|^\s*(?:[fx](?:it|describe|context|specify)|skip)(?:\s*\(\s*|\s+)['"`]|^\s*[fx](?:describe|context)\s+[A-Z]|\bpytest\.(?:skip|xfail)\s*\(|\bself\.skipTest\s*\(|\[(?:[^\]]*[\s,])?Ignore\b|#\[ignore\b|\b(?:xit|xtest|xdescribe)\s*\(|@pytest\.mark\.(?:skip|xfail)|@unittest\.skip|\bt\.Skip(?:Now|f)?\s*\(|@Disabled\b|@Ignore\b|\bActiveIssue\b|\[(?:Fact|Theory)\b[^\]]*\bSkip\s*=/;
+const ASSERT = /\b(?:expect|assert\w*)\s*[.(]|\bself\.assert\w+\s*\(|\bt\.(?:Error|Errorf|Fatal|Fatalf|Fail|FailNow)\s*\(|\brequire\.\w+\s*\(|\b(?:Assert|CollectionAssert|StringAssert)\.\w+\s*[(<]|\b(?:debug_)?assert\w*!\s*\(|\b(?:EXPECT|ASSERT)_[A-Z_]+\s*\(|^\s*assert\s+(?!=[^=])/;
+
+function stripCommentLine(text: string): string {
+  const trimmed = text.trimStart();
+  if (
+    trimmed.startsWith('//') ||
+    trimmed.startsWith('#') ||
+    trimmed.startsWith('--') ||
+    trimmed.startsWith('/*') ||
+    trimmed.startsWith('*')
+  ) {
+    return '';
+  }
+  return text;
+}
 
 export function isTestPath(path: string, globs: string[]): boolean {
-  return globs.some((glob) => matchesGlob(path, glob));
+  return compileGlobs(globs)(path);
 }
 
 export const testWeakened: Rule = {
   id: 'test-weakened',
 
   check(files: FileDiff[], ctx: RuleContext): RawFinding[] {
-    const findings: RawFinding[] = [];
-    const isTest = (p: string | null): boolean => p !== null && isTestPath(p, ctx.config.testGlobs);
+    const matchTest = compileGlobs(ctx.config.testGlobs);
+    const isTest = (p: string | null): boolean => p !== null && matchTest(p);
+
+    const structuralFindings: RawFinding[] = [];
+    const renamedFindings: RawFinding[] = [];
+    const skipFindings: RawFinding[] = [];
+
+    let net = 0;
+    let worst: { file: string; loss: number } | null = null;
 
     for (const f of files) {
-      if (f.status === 'deleted' && isTest(f.path)) {
-        findings.push({ rule: 'test-weakened', file: f.path, message: `Test file deleted: restore it, or have a reviewer apply "${ctx.config.overrideLabel}".` });
-      } else if (f.binary && isTest(f.path)) {
-        findings.push({ rule: 'test-weakened', file: f.path, message: `Binary test file changed: commit the source file, or have a reviewer apply "${ctx.config.overrideLabel}".` });
+      const pathIsTest = isTest(f.path);
+
+      if (f.status === 'deleted' && pathIsTest) {
+        structuralFindings.push({
+          rule: 'test-weakened',
+          file: f.path,
+          message: `Test file deleted: restore it, or have a reviewer apply "${ctx.config.overrideLabel}".`,
+        });
+      } else if (f.binary && pathIsTest) {
+        structuralFindings.push({
+          rule: 'test-weakened',
+          file: f.path,
+          message: `Binary test file changed: commit the source file, or have a reviewer apply "${ctx.config.overrideLabel}".`,
+        });
       }
-    }
 
-    for (const f of files) {
-      if (f.status === 'renamed' && isTest(f.oldPath) && !isTest(f.path)) {
-        findings.push({
+      if (f.status === 'renamed' && isTest(f.oldPath) && !pathIsTest) {
+        renamedFindings.push({
           rule: 'test-weakened',
           file: f.path,
           message: `Test moved out of the test paths (${f.oldPath} -> ${f.path}): move it back, or have a reviewer apply "${ctx.config.overrideLabel}".`,
         });
       }
-    }
 
-    for (const f of files) {
-      if (!isTest(f.path)) continue;
+      if (!pathIsTest) continue;
+
       for (const line of f.added) {
         if (SKIP.test(line.text)) {
-          findings.push({
+          skipFindings.push({
             rule: 'test-weakened',
             file: f.path,
             line: line.line,
@@ -45,18 +73,23 @@ export const testWeakened: Rule = {
           });
         }
       }
+
+      if (f.status !== 'deleted') {
+        let added = 0;
+        for (const l of f.added) {
+          if (ASSERT.test(stripCommentLine(l.text))) added++;
+        }
+        let removed = 0;
+        for (const l of f.removed) {
+          if (ASSERT.test(stripCommentLine(l.text))) removed++;
+        }
+        net += added - removed;
+        const loss = removed - added;
+        if (loss > 0 && (worst === null || loss > worst.loss)) worst = { file: f.path, loss };
+      }
     }
 
-    let net = 0;
-    let worst: { file: string; loss: number } | null = null;
-    for (const f of files) {
-      if (!isTest(f.path) || f.status === 'deleted') continue;
-      const added = f.added.filter((l) => ASSERT.test(l.text)).length;
-      const removed = f.removed.filter((l) => ASSERT.test(l.text)).length;
-      net += added - removed;
-      const loss = removed - added;
-      if (loss > 0 && (worst === null || loss > worst.loss)) worst = { file: f.path, loss };
-    }
+    const findings = [...structuralFindings, ...renamedFindings, ...skipFindings];
     if (net < 0 && worst !== null) {
       findings.push({
         rule: 'test-weakened',

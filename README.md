@@ -24,10 +24,10 @@ Results on six merged Copilot and Devin PRs from litellm, dotnet/runtime, vscode
 
 | Rule | Blocks when | Default |
 | --- | --- | --- |
-| `test-weakened` | a test file is deleted, moved out of test paths, or changed as binary, a test is skipped or focused, or the PR removes more assertions than it adds | block |
-| `guardrail-edited` | the PR touches `.github/**`, `CODEOWNERS`, `AGENTS.md`, `.agentgate.json`, scanner configs, or paths you add | block |
-| `workflow-escalation` | a workflow gains `pull_request_target`, `write-all`, a `write` permission, a secret, untrusted `github.event` interpolation, or an action not pinned to a full commit SHA | block |
-| `dependency-added` | `package.json` or `requirements*.txt` gains a dependency, or an install lifecycle script changes | warn |
+| `test-weakened` | a test file is deleted, moved out of test paths, or changed as binary, a test is skipped or focused (`it.skip`, `test.fixme`, `it.failing`, etc.), or the PR removes/comments out more assertions than it adds | block |
+| `guardrail-edited` | the PR touches `.github/**`, `CODEOWNERS`, `AGENTS.md`, `CLAUDE.md`, `.claude/**`, `.codex/**`, `.windsurf/**`, `.agentgate.json` (or custom `--config`), scanner configs, or paths you add | block |
+| `workflow-escalation` | a workflow or composite action gains `pull_request_target`, `workflow_run`, `write-all`, a `write` permission, a secret, untrusted `github.event` interpolation, or an action not pinned to a full commit SHA | block |
+| `dependency-added` | `package.json`, `requirements*.txt`, `pyproject.toml`, `go.mod`, `Cargo.toml`, or `Gemfile` gains a dependency, URL/git/index override, or install lifecycle script | warn |
 | `suppression-added` | a changed line silences a scanner or the type checker (`nosemgrep`, `eslint-disable`, `@ts-ignore`, `noqa`, `NOSONAR`, ...) | warn |
 
 ## Quick start
@@ -53,10 +53,12 @@ jobs:
 
 `fetch-depth: 0` is required: the Action resolves the PR base commit to read config and file contents from it.
 
-From this checkout, against the last three commits:
+From this checkout, against the last three commits or local uncommitted changes:
 
 ```bash
 node dist/cli.js check --base HEAD~3
+node dist/cli.js check --staged
+node dist/cli.js check --working-tree
 ```
 
 ## Config
@@ -66,7 +68,7 @@ node dist/cli.js check --base HEAD~3
 ```json
 {
   "testGlobs": ["**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/test/**", "**/tests/**", "**/*_test.go", "**/test_*.py", "**/*_test.py"],
-  "protectedPaths": [".github/**", "**/CODEOWNERS", ".agentgate.json", "**/AGENTS.md", "**/CLAUDE.md", ".cursor/**", ".semgrepignore", ".semgrep.yml", ".gitleaks.toml", ".gitleaksignore", "**/.npmrc"],
+  "protectedPaths": [".github/**", "**/CODEOWNERS", ".agentgate.json", "**/AGENTS.md", "**/CLAUDE.md", ".cursor/**", ".semgrepignore", ".semgrep.yml", ".gitleaks.toml", ".gitleaksignore", "**/.npmrc", ".claude/**", ".codex/**", ".windsurf/**", "**/.cursorrules", ".pre-commit-config.yaml", ".yarnrc.yml", "**/.pnpmfile.cjs"],
   "overrideLabel": "agentgate-approved",
   "rules": {
     "test-weakened": "block",

@@ -11,3 +11,18 @@ export function collect(cwd, base, head, configPath) {
     };
     return { files: git.changes(baseSha, headSha), ctx, baseSha, headSha };
 }
+export function collectLocal(cwd, mode, configPath) {
+    const git = createGit(cwd);
+    const baseSha = git.resolve('HEAD');
+    const config = loadConfig(git, baseSha, configPath);
+    const files = mode === 'staged' ? git.stagedChanges() : git.workingTreeChanges();
+    const ctx = {
+        config,
+        readFile: (ref, path) => {
+            if (ref === 'base')
+                return git.show(baseSha, path);
+            return mode === 'staged' ? git.showIndex(path) : git.readWorktree(path);
+        },
+    };
+    return { files, ctx, baseSha };
+}

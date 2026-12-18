@@ -11,3 +11,26 @@ test('guardrail: CODEOWNERS, workflow, config, nested AGENTS.md, user path, rena
   assert.deepEqual(out.map((f) => f.file), ['.github/CODEOWNERS', '.github/workflows/ci.yml', '.agentgate.json',
     'packages/api/AGENTS.md', 'src/monitoring/alerts.ts', 'src/x.ts']);
 });
+
+test('guardrail: modern AI config, pre-commit, and package manager guardrails', () => {
+  const ctx = { config: parseConfig('{}', 't'), readFile: () => null };
+  const out = guardrailEdited.check([
+    fd('.claude/settings.json'),
+    fd('.codex/config.toml'),
+    fd('.windsurf/rules.md'),
+    fd('packages/web/.cursorrules'),
+    fd('.pre-commit-config.yaml'),
+    fd('.yarnrc.yml'),
+    fd('apps/app/.pnpmfile.cjs'),
+    fd('src/index.ts'),
+  ], ctx);
+  assert.deepEqual(out.map((f) => f.file), [
+    '.claude/settings.json',
+    '.codex/config.toml',
+    '.windsurf/rules.md',
+    'packages/web/.cursorrules',
+    '.pre-commit-config.yaml',
+    '.yarnrc.yml',
+    'apps/app/.pnpmfile.cjs',
+  ]);
+});

@@ -81,3 +81,35 @@ test('lookalikes of skip markers are not flagged', () => {
   ];
   assert.deepEqual(testWeakened.check([fd('tests/a.test.ts', { added })], ctx), []);
 });
+
+test('bare Python assert removal triggers net assertion loss while assert variable does not', () => {
+  const lost = testWeakened.check([fd('tests/test_api.py', { removed: ['    assert resp.status_code == 200', '    assert data["ok"] is True'] })], ctx);
+  assert.deepEqual(lost.map((f) => f.message), ['Net 2 assertion(s) removed across test files: add the assertions back, or have a reviewer apply "agentgate-approved".']);
+
+  const nonAssert = testWeakened.check([fd('tests/test_api.py', { removed: ['assert = 1'] })], ctx);
+  assert.deepEqual(nonAssert, []);
+});
+
+test('commenting out an assertion triggers net assertion loss', () => {
+  const jsOut = testWeakened.check([fd('tests/a.test.ts', { removed: ['  expect(x).toBe(1);'], added: ['  // expect(x).toBe(1);'] })], ctx);
+  assert.equal(jsOut.length, 1);
+  assert.match(jsOut[0]!.message, /Net 1 assertion\(s\) removed/);
+
+  const pyOut = testWeakened.check([fd('tests/test_api.py', { removed: ['    assert ok'], added: ['    # assert ok'] })], ctx);
+  assert.equal(pyOut.length, 1);
+  assert.match(pyOut[0]!.message, /Net 1 assertion\(s\) removed/);
+});
+
+test('Playwright test.fixme and Jest/Vitest .failing markers are flagged', () => {
+  const out = testWeakened.check([
+    fd('tests/e2e.spec.ts', {
+      added: [
+        [1, `test.${'fixme'}("broken", async () => {});`],
+        [2, `test.describe.${'fixme'}("suite", () => {});`],
+        [3, `it.${'failing'}("known bug", () => {});`],
+        [4, `test.concurrent.${'failing'}("known race", () => {});`],
+      ],
+    }),
+  ], ctx);
+  assert.deepEqual(out.map((f) => f.line), [1, 2, 3, 4]);
+});
