@@ -144,3 +144,42 @@ for (const failure of ['missing event', 'invalid event JSON', 'GITHUB_STEP_SUMMA
     assert.equal(await run(e, () => { throw new Error('fetch must not be called'); }), 2);
   });
 }
+
+test('run(): jumps to rel="last" page on busy PRs and honors human override', async () => {
+  const r = makeRepo(); r.write('a', 'a\n'); const base = r.commit('b');
+  r.write('tests/a.test.ts', `it.${'skip'}("y", () => {});\n`); const head = r.commit('h');
+  const { env: e, summary, output } = env(r.dir, { ...prEvent(base, head, [L], 'bot[bot]'), action: 'labeled', label: { name: L } });
+  const visited: string[] = [];
+  const fetchFn = (async (url: string) => {
+    visited.push(url);
+    if (visited.length === 1) {
+      return Response.json([], {
+        headers: {
+          link: `<${e.GITHUB_API_URL}/repos/o/r/issues/1/events?per_page=100&page=2>; rel="next", <${e.GITHUB_API_URL}/repos/o/r/issues/1/events?per_page=100&page=25>; rel="last"`,
+        },
+      });
+    }
+    return Response.json([ev('piyush97', 'User')]);
+  }) as unknown as typeof fetch;
+
+  const code = await run(e, fetchFn);
+  assert.equal(code, 0);
+  assert.equal(visited.length, 2);
+  assert.match(visited[1]!, /page=25$/);
+  assert.match(readFileSync(summary, 'utf8'), /Override applied: approval by @piyush97/);
+  assert.match(readFileSync(output, 'utf8'), /verdict=warn/);
+});
+
+test('run(): off-host rel="last" or rel="prev" fails closed', async () => {
+  const r = makeRepo(); r.write('a', 'a\n'); const base = r.commit('b');
+  r.write('tests/a.test.ts', `it.${'skip'}("y", () => {});\n`); const head = r.commit('h');
+  const { env: e, summary, output } = env(r.dir, { ...prEvent(base, head, [L]), action: 'labeled', label: { name: L } });
+  const fetchFn = (async () =>
+    Response.json([], {
+      headers: { link: '<https://evil.example/events?page=25>; rel="last"' },
+    })) as unknown as typeof fetch;
+
+  assert.equal(await run(e, fetchFn), 1);
+  assert.match(readFileSync(summary, 'utf8'), /unsafe pagination URL/);
+  assert.match(readFileSync(output, 'utf8'), /verdict=block/);
+});

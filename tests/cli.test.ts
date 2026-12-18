@@ -96,3 +96,48 @@ test('CLI from a subdirectory still reads root config and complete diff lines', 
   assert.equal(report.findings[0].file, 'sub/a.ts');
   assert.equal(report.findings[0].line, 2);
 });
+
+test('--staged checks staged changes and reads config from HEAD', () => {
+  const r = makeRepo();
+  r.write('.agentgate.json', JSON.stringify({ rules: { 'dependency-added': 'block' } }));
+  r.write('package.json', JSON.stringify({ dependencies: { a: '^1.0.0' } }));
+  r.write('tests/a.test.ts', 'expect(1).toBe(1);\n');
+  r.commit('base');
+
+  // Stage a dependency and a test skip, plus an unstaged config disable that must be ignored
+  r.write('package.json', JSON.stringify({ dependencies: { a: '^1.0.0', evil: '1.0.0' } }));
+  r.write('tests/a.test.ts', `it.${'skip'}("staged", () => {});\n`);
+  r.git('add', 'package.json', 'tests/a.test.ts');
+  r.write('.agentgate.json', JSON.stringify({ rules: { 'dependency-added': 'off', 'test-weakened': 'off' } }));
+
+  const res = run(r.dir, ['check', '--staged', '--format', 'json']);
+  assert.equal(res.code, 1);
+  const report = JSON.parse(res.out);
+  assert.equal(report.findings.some((f: { rule: string }) => f.rule === 'dependency-added'), true);
+  assert.equal(report.findings.some((f: { rule: string }) => f.rule === 'test-weakened'), true);
+  assert.equal(report.findings.some((f: { file: string }) => f.file === '.agentgate.json'), false);
+});
+
+test('--working-tree checks uncommitted changes against HEAD', () => {
+  const r = makeRepo();
+  r.write('.agentgate.json', JSON.stringify({ rules: { 'dependency-added': 'block' } }));
+  r.write('package.json', JSON.stringify({ dependencies: {} }));
+  r.commit('base');
+
+  r.write('package.json', JSON.stringify({ dependencies: { lodash: '^4.0.0' } }));
+  r.write('tests/b.test.ts', `it.${'skip'}("unstaged", () => {});\n`);
+  r.git('add', 'tests/b.test.ts');
+
+  const res = run(r.dir, ['check', '--working-tree', '--format', 'json']);
+  assert.equal(res.code, 1);
+  const report = JSON.parse(res.out);
+  assert.equal(report.findings.some((f: { rule: string }) => f.rule === 'dependency-added'), true);
+  assert.equal(report.findings.some((f: { rule: string }) => f.rule === 'test-weakened'), true);
+});
+
+test('mutually exclusive local and ref flags return usage error 2', () => {
+  const r = makeRepo(); r.write('a', 'a\n'); r.commit('b');
+  assert.equal(run(r.dir, ['check', '--base', 'HEAD', '--staged']).code, 2);
+  assert.equal(run(r.dir, ['check', '--staged', '--working-tree']).code, 2);
+  assert.equal(run(r.dir, ['check', '--staged', '--head', 'HEAD']).code, 2);
+});

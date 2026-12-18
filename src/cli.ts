@@ -1,14 +1,23 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { collect } from './collect.ts';
+import { collect, collectLocal } from './collect.ts';
 import { runGate, verdictOf } from './engine.ts';
 import { toJson, toMarkdown } from './report.ts';
 import { GateError } from './types.ts';
 
-const USAGE = 'Usage: agentgate check --base <ref> [--head <ref>] [--config <path>] [--format md|json]';
+const USAGE =
+  'Usage: agentgate check (--base <ref> [--head <ref>] | --staged | --working-tree) [--config <path>] [--format md|json]';
 
 export function main(argv: string[], io: { cwd: string; out(s: string): void; err(s: string): void }): number {
-  let values: { base?: string; head?: string; config?: string; format?: string; help?: boolean };
+  let values: {
+    base?: string;
+    head?: string;
+    staged?: boolean;
+    'working-tree'?: boolean;
+    config?: string;
+    format?: string;
+    help?: boolean;
+  };
   let positionals: string[];
 
   try {
@@ -19,6 +28,8 @@ export function main(argv: string[], io: { cwd: string; out(s: string): void; er
       options: {
         base: { type: 'string' },
         head: { type: 'string' },
+        staged: { type: 'boolean' },
+        'working-tree': { type: 'boolean' },
         config: { type: 'string' },
         format: { type: 'string' },
         help: { type: 'boolean', short: 'h' },
@@ -43,8 +54,15 @@ export function main(argv: string[], io: { cwd: string; out(s: string): void; er
     return 2;
   }
 
-  if (!values.base) {
-    io.err('agentgate check requires --base <ref>');
+  const modeCount = Number(Boolean(values.base)) + Number(Boolean(values.staged)) + Number(Boolean(values['working-tree']));
+  if (modeCount !== 1) {
+    io.err('agentgate check requires exactly one of --base <ref>, --staged, or --working-tree');
+    io.err(USAGE);
+    return 2;
+  }
+
+  if (values.head && !values.base) {
+    io.err('agentgate: --head can only be used with --base');
     return 2;
   }
 
@@ -55,7 +73,11 @@ export function main(argv: string[], io: { cwd: string; out(s: string): void; er
   }
 
   try {
-    const { files, ctx } = collect(io.cwd, values.base, values.head ?? 'HEAD', values.config);
+    const { files, ctx } = values.staged
+      ? collectLocal(io.cwd, 'staged', values.config)
+      : values['working-tree']
+        ? collectLocal(io.cwd, 'working-tree', values.config)
+        : collect(io.cwd, values.base!, values.head ?? 'HEAD', values.config);
     const findings = runGate(files, ctx);
     const verdict = verdictOf(findings);
     io.out(format === 'json' ? toJson(findings, verdict) : toMarkdown(findings, verdict));

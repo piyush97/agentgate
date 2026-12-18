@@ -59,3 +59,36 @@ test('show reports invalid refs instead of treating read failures as absent file
   const r = makeRepo(); r.write('a', 'a\n'); r.commit('b');
   assert.throws(() => createGit(r.dir).show('missing-ref', '.agentgate.json'), GateError);
 });
+
+test('stagedChanges, workingTreeChanges, showIndex, and readWorktree reflect local state', () => {
+  const r = makeRepo();
+  r.write('a.ts', 'const a = 1;\n');
+  r.commit('base');
+
+  r.write('a.ts', 'const a = 2;\n');
+  r.git('add', 'a.ts');
+  r.write('a.ts', 'const a = 3;\n');
+
+  const g = createGit(r.dir);
+  const staged = g.stagedChanges();
+  assert.equal(staged.length, 1);
+  assert.deepEqual(staged[0]!.added, [{ line: 1, text: 'const a = 2;' }]);
+  assert.equal(g.showIndex('a.ts'), 'const a = 2;\n');
+  assert.equal(g.showIndex('missing.ts'), null);
+
+  const worktree = g.workingTreeChanges();
+  assert.equal(worktree.length, 1);
+  assert.deepEqual(worktree[0]!.added, [{ line: 1, text: 'const a = 3;' }]);
+  assert.equal(g.readWorktree('a.ts'), 'const a = 3;\n');
+  assert.equal(g.readWorktree('missing.ts'), null);
+  assert.equal(g.readWorktree('../outside.txt'), null);
+});
+
+test('show() caches repeated blob reads', () => {
+  const r = makeRepo(); r.write('a.txt', 'hello\n'); const base = r.commit('b');
+  const g = createGit(r.dir);
+  assert.equal(g.show(base, 'a.txt'), 'hello\n');
+  assert.equal(g.show(base, 'a.txt'), 'hello\n');
+  assert.equal(g.show(base, 'missing.txt'), null);
+  assert.equal(g.show(base, 'missing.txt'), null);
+});
