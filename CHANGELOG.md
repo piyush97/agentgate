@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.2.0 (2026-12-17)
+
+- `test-weakened` now counts bare Python `assert` statements, strips single-line comment prefixes before counting assertions (catching commented-out assertions), and flags Playwright `test.fixme` / `test.describe.fixme` and Jest/Vitest `.failing` markers.
+- `workflow-escalation` now checks composite actions (`.github/actions/**/action.ya?ml`), flags `workflow_run`, quoted/flow YAML permissions, and indexed untrusted expressions (`commits[0].message`), ignores YAML comments, and reports all findings on a line.
+- `dependency-added` now flags URL/git/file spec swaps, `overrides`/`resolutions`/`pnpm.overrides`, extra npm lifecycle scripts (`prepack`, `postpack`, `preprepare`, `postprepare`, `prepublish`, `prepublishOnly`), and pip index options (`--extra-index-url`, `--index-url`, `--find-links`, `--trusted-host`), and adds support for `pyproject.toml`, `go.mod`, `Cargo.toml`, and `Gemfile`.
+- `guardrail-edited` now auto-protects custom `--config` paths and adds `.claude/**`, `.codex/**`, `.windsurf/**`, `**/.cursorrules`, `.pre-commit-config.yaml`, `.yarnrc.yml`, and `**/.pnpmfile.cjs` to default `protectedPaths`.
+- Action override verification now jumps to `rel="last"` on busy PRs (>1,000 events) instead of stopping after 10 forward pages.
+- CLI adds `agentgate check --staged` and `agentgate check --working-tree` for local and pre-commit checks.
+- Performance: replaced N+1 per-file `git diff` spawns with a single `git diff` and zero-split parser, collapsed `git.show()` to a single spawn with blob caching, precompiled glob matchers, and merged `test-weakened` into a single pass (~19–25x faster on large PRs).
+
 ## 0.1.3 (2026-11-21)
 
 - `test-weakened` now counts C# (`Assert.*`, `CollectionAssert.*`, `StringAssert.*`), Rust (`assert!`, `assert_eq!`, `debug_assert!`) and GoogleTest (`EXPECT_*`, `ASSERT_*`) assertions in the net-assertion-loss check. Before, deleting them did not trip the check.
