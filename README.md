@@ -4,6 +4,22 @@ Block AI-agent PRs that weaken tests, edit guardrails, or escalate CI permission
 
 Semgrep and gitleaks catch insecure code. They do not catch a PR that deletes the failing test, loosens the workflow permissions, or silences the scanner. agentgate checks that layer: it reads the PR diff, applies five rules, and fails the check when the change needs a human.
 
+[![A failed agentgate run: the guardrail-edited rule blocked a pull request that added AGENTS.md, and asks for a code owner's review](docs/images/blocked-run.png)](https://github.com/piyush97/understory/actions/runs/50512630687)
+
+A real run on [understory#41](https://github.com/piyush97/understory/pull/41): the PR added `AGENTS.md`, so the check failed and asked for a review. A failed check only stops a merge when it is a [required check](#required-setup).
+
+## Field trial
+
+v0.1.1 ran against six merged PRs written by Copilot and Devin:
+
+| PR | Verdict |
+| --- | --- |
+| [VapiAI/gitops#105](https://github.com/VapiAI/gitops/pull/105) | block: the agent edited `AGENTS.md` |
+| [dotnet/runtime#137001](https://github.com/dotnet/runtime/pull/137001) | pass, which was wrong: a test was disabled for one platform. The rule was fixed and now blocks it |
+| [litellm#33129](https://github.com/BerriAI/litellm/pull/33129), [expo/orbit#405](https://github.com/expo/orbit/pull/405), [vscode#347186](https://github.com/microsoft/vscode/pull/347186), [typescript-go#4881](https://github.com/microsoft/typescript-go/pull/4881) | pass |
+
+Method and notes per PR: [docs/field-trial.md](docs/field-trial.md).
+
 ## How it works
 
 ```mermaid
@@ -17,8 +33,6 @@ flowchart LR
 ```
 
 Details, trust boundaries and the override flow: [docs/architecture.md](docs/architecture.md).
-
-Results on six merged Copilot and Devin PRs from litellm, dotnet/runtime, vscode and others: [docs/field-trial.md](docs/field-trial.md).
 
 ## Rules
 
@@ -101,7 +115,7 @@ Without the label, a blocked PR shows what failed and how to fix it in the step 
 
 Make the `agentgate` job a required status check in branch protection. Add `.github/** @your-owner` to CODEOWNERS and enable **Require review from Code Owners**. A PR can otherwise replace or remove the workflow that runs the gate. For organizations with ruleset-required workflows, run the gate from that trusted workflow.
 
-The self-gate is pinned to the v0.1.0 release SHA, so a PR cannot swap in its own `dist/`. Pin consumers to a full SHA too: mutable version tags fail `workflow-escalation`.
+The self-gate is pinned to the v0.2.0 release SHA, so a PR cannot swap in its own `dist/`. Pin consumers to a full SHA too: mutable version tags fail `workflow-escalation`.
 
 ## Exit codes
 
